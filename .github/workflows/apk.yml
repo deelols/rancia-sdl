@@ -1,5 +1,7 @@
 name: Compilar
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   apk:
     runs-on: ubuntu-24.04
@@ -15,21 +17,22 @@ jobs:
         with: { name: apk, path: RanciaSDL/app/build/outputs/apk/debug/*.apk }
   rootfs:
     runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        arch: [armhf, arm64]
     steps:
       - uses: actions/checkout@v4
       - run: unzip -q RanciaSDL.zip
       - run: sudo apt-get update && sudo apt-get install -y debootstrap qemu-user-static binfmt-support
-      - run: sudo bash RanciaSDL/rootfs/make-rootfs.sh
+      - run: sudo bash RanciaSDL/rootfs/make-rootfs.sh ${{ matrix.arch }}
       - uses: actions/upload-artifact@v4
-        with: { name: rootfs, path: RanciaSDL/rootfs/rootfs.tar.gz }
+        with: { name: "rootfs-${{ matrix.arch }}", path: "RanciaSDL/rootfs/rootfs-${{ matrix.arch }}.tar.gz" }
   publicar:
-    needs: apk
+    needs: [apk, rootfs]
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
     steps:
       - uses: actions/download-artifact@v4
-        with: { name: apk }
-      - run: gh release create "v${{ github.run_number }}" *.apk --repo "$GITHUB_REPOSITORY" --title "Rancia SDL"
+        with: { merge-multiple: true }
+      - run: gh release create "v${{ github.run_number }}" *.apk *.tar.gz --latest --repo "$GITHUB_REPOSITORY" --title "Rancia SDL"
         env:
           GH_TOKEN: ${{ github.token }}
